@@ -51,7 +51,7 @@ router.get("/", allowRoles(...STAFF_TEACHER), async (req, res, next) => {
       status = "",
       classId = "",
       gender = "",
-      hasAllergies = "false",
+      hasAllergies = "",
       sortBy = "admissionNo",
       sortOrder = "asc",
     } = req.query
@@ -103,6 +103,10 @@ router.get("/", allowRoles(...STAFF_TEACHER), async (req, res, next) => {
     if (hasAllergies === "true") {
       baseMatch.allergies = {
         $regex: "\\S",
+      }
+    } else if (hasAllergies === "false") {
+      baseMatch.allergies = {
+        $not: /\S/,
       }
     }
 
