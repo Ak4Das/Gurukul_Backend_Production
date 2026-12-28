@@ -5,6 +5,9 @@ import mongoose from "mongoose"
 import { Calendar } from "../models/Calendar.js"
 // middleware imports
 import { authRequired, allowRoles, STAFF } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { calenderCreateSchema } from "../schema/CalenderCreate.schema.js"
+import { calenderUpdateSchema } from "../schema/CalenderUpdate.schema.js"
 
 const router = Router()
 
@@ -47,142 +50,85 @@ router.get("/:id", async (req, res, next) => {
 
 //! POST /api/calendar - Create a new calendar entry
 
-router.post("/", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    const { title, type, date, description } = req.body
+router.post(
+  "/",
+  allowRoles(...STAFF),
+  SchemaValidation(calenderCreateSchema),
+  async (req, res, next) => {
+    try {
+      const { title, type, date, description } = req.body
 
-    // Validate title
-    if (typeof title !== "string" || !title.trim()) {
-      return res.status(400).json({
-        error: "Event title is required",
+      // Check that the date is a real calendar date.
+      const [year, month, day] = date.split("-").map(Number)
+      const parsedDate = new Date(year, month - 1, day)
+
+      if (
+        parsedDate.getFullYear() !== year ||
+        parsedDate.getMonth() !== month - 1 ||
+        parsedDate.getDate() !== day
+      ) {
+        return res.status(400).json({ error: "Invalid calendar date" })
+      }
+
+      // Calendar entries cannot be dated in the past.
+      const today = new Date().toISOString().slice(0, 10)
+
+      if (date < today) {
+        return res.status(400).json({
+          error: "Calendar date cannot be in the past",
+        })
+      }
+
+      const calendarEntry = await Calendar.create({
+        title,
+        type,
+        date,
+        description,
       })
+
+      return res.status(201).json(calendarEntry)
+    } catch (err) {
+      return next(err)
     }
-
-    // Validate type
-    const allowedTypes = ["holiday", "event", "exam", "meeting", "other"]
-
-    if (!allowedTypes.includes(type)) {
-      return res.status(400).json({
-        error: "Invalid event type",
-      })
-    }
-
-    // Validate date
-    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return res.status(400).json({
-        error: "Date must be in YYYY-MM-DD format",
-      })
-    }
-
-    // Validate that the date is a real calendar date
-    const [year, month, day] = date.split("-").map(Number)
-    const parsedDate = new Date(year, month - 1, day)
-
-    if (
-      parsedDate.getFullYear() !== year ||
-      parsedDate.getMonth() !== month - 1 ||
-      parsedDate.getDate() !== day
-    ) {
-      return res.status(400).json({ error: "Invalid calendar date" })
-    }
-
-    // Validate that date is not in the past
-    const today = new Date().toISOString().slice(0, 10)
-
-    if (date < today) {
-      return res.status(400).json({
-        error: "PTM date cannot be in the past",
-      })
-    }
-
-    // Validate description
-    if (description !== undefined && typeof description !== "string") {
-      return res.status(400).json({
-        error: "Description must be a string",
-      })
-    }
-
-    const calendarEntry = await Calendar.create({
-      title: title.trim(),
-      type,
-      date,
-      description: description?.trim() || "",
-    })
-
-    return res.status(201).json(calendarEntry)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! PUT /api/calendar/:id - Update calendar entry details
-router.put("/:id", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    if (!isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        error: "Invalid calendar entry ID format",
-      })
+router.put(
+  "/:id",
+  allowRoles(...STAFF),
+  SchemaValidation(calenderUpdateSchema),
+  async (req, res, next) => {
+    try {
+      if (!isValidObjectId(req.params.id)) {
+        return res.status(400).json({
+          error: "Invalid calendar entry ID format",
+        })
+      }
+
+      const body = req.body
+
+      const updated = await Calendar.findByIdAndUpdate(
+        req.params.id,
+        { $set: body },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        },
+      ).lean()
+
+      if (!updated) {
+        return res.status(404).json({
+          error: "Calendar entry not found",
+        })
+      }
+
+      return res.json(updated)
+    } catch (err) {
+      return next(err)
     }
-
-    const { title, type, date, description } = req.body
-
-    // Validate title
-    if (typeof title !== "string" || !title.trim()) {
-      return res.status(400).json({
-        error: "Event title is required",
-      })
-    }
-
-    // Validate type
-    const allowedTypes = ["holiday", "event", "exam", "meeting", "other"]
-
-    if (!allowedTypes.includes(type)) {
-      return res.status(400).json({
-        error: "Invalid event type",
-      })
-    }
-
-    // Validate date
-    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      return res.status(400).json({
-        error: "Date must be in YYYY-MM-DD format",
-      })
-    }
-
-    // Validate description
-    if (description !== undefined && typeof description !== "string") {
-      return res.status(400).json({
-        error: "Description must be a string",
-      })
-    }
-
-    const body = {
-      title: title.trim(),
-      type,
-      date,
-      description: description?.trim() || "",
-    }
-
-    const updated = await Calendar.findByIdAndUpdate(
-      req.params.id,
-      { $set: body },
-      {
-        returnDocument: "after",
-        runValidators: true,
-      },
-    ).lean()
-
-    if (!updated) {
-      return res.status(404).json({
-        error: "Calendar entry not found",
-      })
-    }
-
-    return res.json(updated)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! DELETE /api/calendar/:id - Delete calendar entry
 router.delete("/:id", allowRoles(...STAFF), async (req, res, next) => {
