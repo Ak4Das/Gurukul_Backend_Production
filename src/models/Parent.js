@@ -42,4 +42,18 @@ const parentSchema = new mongoose.Schema(
   },
 )
 
+parentSchema.index(
+  { email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      email: {
+        $type: "string",
+        $gt: "",
+      },
+    },
+    name: "unique_parent_email_non_empty",
+  },
+)
+
 export const Parent = mongoose.model("Parent", parentSchema, "parents")
