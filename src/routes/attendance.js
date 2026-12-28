@@ -6,6 +6,8 @@ import { Attendance } from "../models/Attendance.js"
 import { Student } from "../models/Student.js"
 // middleware imports
 import { authRequired, allowRoles, STAFF_TEACHER } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { attendanceCreateSchema } from "../schema/AttendanceCreate.schema.js"
 
 const router = Router()
 router.use(authRequired)
@@ -54,38 +56,28 @@ router.get("/", allowRoles(...STAFF_TEACHER), async (req, res, next) => {
 })
 
 //! POST /attendance - Save (upsert) attendance for a class + date
-router.post("/", allowRoles(...STAFF_TEACHER), async (req, res, next) => {
-  try {
-    const { classId, date, records } = req.body
+router.post(
+  "/",
+  allowRoles(...STAFF_TEACHER),
+  SchemaValidation(attendanceCreateSchema),
+  async (req, res, next) => {
+    try {
+      const { classId, date, records } = req.body
 
-    if (!classId || !date || !Array.isArray(records)) {
-      return res
-        .status(400)
-        .json({ error: "classId, date and records are required" })
+      const markedBy = req.user?.username
+
+      const doc = await Attendance.findOneAndUpdate(
+        { classId, date },
+        { records, markedBy },
+        { returnDocument: "after", upsert: true, runValidators: true },
+      )
+
+      return res.json(doc)
+    } catch (err) {
+      return next(err)
     }
-
-    if (!isValidObjectId(classId)) {
-      return res.status(400).json({ error: "Invalid classId format" })
-    }
-
-    const clean = records.map((r) => ({
-      studentId: r.studentId,
-      status: r.status || "present",
-    }))
-
-    const markedBy = req.user?.username
-
-    const doc = await Attendance.findOneAndUpdate(
-      { classId, date },
-      { records: clean, markedBy },
-      { returnDocument: "after", upsert: true, runValidators: true },
-    )
-
-    return res.json(doc)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! GET /attendance/summary/week - Last 7 days entire school attendance summary for dashboard
 router.get("/summary/week", async (req, res, next) => {
