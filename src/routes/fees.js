@@ -8,6 +8,8 @@ import { Class } from "../models/Class.js"
 import { nextSeq } from "../models/Counter.js"
 
 import { authRequired, allowRoles, STAFF } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { feeCreateSchema } from "../schema/FeeCreate.schema.js"
 
 const router = Router()
 router.use(authRequired)
@@ -342,164 +344,157 @@ router.get("/:id", async (req, res, next) => {
 
 //! POST /fees - Record a fee payment
 // Here i use a MongoDB transaction/session so both operations succeed or both roll back.
-router.post("/", allowRoles(...STAFF), async (req, res, next) => {
-  let session = null
+router.post(
+  "/",
+  allowRoles(...STAFF),
+  SchemaValidation(feeCreateSchema),
+  async (req, res, next) => {
+    let session = null
 
-  try {
-    session = await mongoose.startSession()
+    try {
+      session = await mongoose.startSession()
 
-    const b = req.body
+      const b = req.body
 
-    const {
-      student,
-      klass,
-      items: ITEMS,
-      subTotal,
-    } = await calculateStudentFee(b.studentId, res)
+      const {
+        student,
+        klass,
+        items: ITEMS,
+        subTotal,
+      } = await calculateStudentFee(b.studentId, res)
 
-    const items = (ITEMS || []).map((i) => ({
-      description: String(i.name || ""),
-      amount: Number(i.amount) || 0,
-    }))
+      const items = (ITEMS || []).map((i) => ({
+        description: String(i.name || ""),
+        amount: Number(i.amount) || 0,
+      }))
 
-    const today = new Date()
+      const today = new Date()
 
-    const firstDate = new Date(today.getFullYear(), today.getMonth(), 1)
+      const firstDate = new Date(today.getFullYear(), today.getMonth(), 1)
 
-    const lastDate = new Date(today.getFullYear(), today.getMonth() + 1, 0)
+      const lastDate = new Date(today.getFullYear(), today.getMonth() + 1, 0)
 
-    const formatDate = (date) => {
-      const year = date.getFullYear()
-      const month = String(date.getMonth() + 1).padStart(2, "0")
-      const day = String(date.getDate()).padStart(2, "0")
+      const formatDate = (date) => {
+        const year = date.getFullYear()
+        const month = String(date.getMonth() + 1).padStart(2, "0")
+        const day = String(date.getDate()).padStart(2, "0")
 
-      return `${year}-${month}-${day}`
-    }
+        return `${year}-${month}-${day}`
+      }
 
-    const start = formatDate(firstDate)
-    const end = formatDate(lastDate)
+      const start = formatDate(firstDate)
+      const end = formatDate(lastDate)
 
-    const paid = await FeeReceipt.find({
-      studentId: student._id,
-      status: { $ne: "refunded" },
-      date: {
-        $gte: formatDate(new Date(start)),
-        $lte: formatDate(new Date(end)),
-      },
-    }).lean()
-
-    if (paid.length > 0) {
-      return res.status(400).json({
-        error:
-          "Fee payment has already been recorded for this student for the current month",
-      })
-    }
-
-    const lateFee = Number(b.lateFee) || 0
-    const discount = Number(b.discount) || 0
-
-    const amountDue = subTotal + lateFee - discount
-
-    const amountPaid = amountDue
-    const balance = 0
-    const status = "paid"
-
-    if (lateFee < 0) {
-      return res.status(400).json({
-        error: "Late fee cannot be negative",
-      })
-    }
-
-    if (discount < 0) {
-      return res.status(400).json({
-        error: "Discount cannot be negative",
-      })
-    }
-
-    if (discount > subTotal + lateFee) {
-      return res.status(400).json({
-        error: "Discount cannot exceed the amount due",
-      })
-    }
-
-    // It's cleaner to perform the read/validation work first
-    // and start the transaction immediately before the operations
-    // that must be atomic.
-    session.startTransaction()
-
-    const seq = await nextSeq("receipt", session)
-
-    const receiptNo = `RCP-${new Date().getFullYear()}-${String(seq).padStart(8, "0")}`
-
-    const userName = req.user?.name || req.user?.username
-
-    const [doc] = await FeeReceipt.create(
-      [
-        {
-          receiptNo,
-          studentId: student._id,
-          studentName: `${student.firstName} ${student.lastName || ""}`.trim(),
-          admissionNo: student.admissionNo,
-
-          className: klass
-            ? `${klass.name} ${klass.section} (${klass.academicYear})`
-            : "",
-
-          academicYear: klass?.academicYear || "",
-
-          date: new Date().toISOString().slice(0, 10),
-
-          items,
-          subTotal,
-          lateFee,
-          discount,
-          amountDue,
-          amountPaid,
-          balance,
-          mode: b.mode || "cash",
-          remarks: b.remarks || "",
-          collectedBy: userName,
-          status,
+      const paid = await FeeReceipt.find({
+        studentId: student._id,
+        status: { $ne: "refunded" },
+        date: {
+          $gte: formatDate(new Date(start)),
+          $lte: formatDate(new Date(end)),
         },
-      ],
-      { session },
-    )
+      }).lean()
 
-    // Mirror income into Daily Accounts.
-    if (amountPaid > 0) {
-      await DailyAccount.create(
+      if (paid.length > 0) {
+        return res.status(400).json({
+          error:
+            "Fee payment has already been recorded for this student for the current month",
+        })
+      }
+
+      const lateFee = b.lateFee
+      const discount = b.discount
+
+      const amountDue = subTotal + lateFee - discount
+
+      const amountPaid = amountDue
+      const balance = 0
+      const status = "paid"
+
+      if (discount > subTotal + lateFee) {
+        return res.status(400).json({
+          error: "Discount cannot exceed the amount due",
+        })
+      }
+
+      // It's cleaner to perform the read/validation work first
+      // and start the transaction immediately before the operations
+      // that must be atomic.
+      session.startTransaction()
+
+      const seq = await nextSeq("receipt", session)
+
+      const receiptNo = `RCP-${new Date().getFullYear()}-${String(seq).padStart(8, "0")}`
+
+      const userName = req.user?.name || req.user?.username
+
+      const [doc] = await FeeReceipt.create(
         [
           {
-            date: doc.date,
-            type: "income",
-            category: "Fees",
-            description: `Fee receipt ${doc.receiptNo} — ${doc.studentName}`,
-            amount: amountPaid,
-            mode: doc.mode,
-            recordedBy: userName,
-            receiptId: doc._id,
-            receiptNumber: doc.receiptNo,
+            receiptNo,
+            studentId: student._id,
+            studentName: `${student.firstName} ${student.lastName || ""}`.trim(),
+            admissionNo: student.admissionNo,
+
+            className: klass
+              ? `${klass.name} ${klass.section} (${klass.academicYear})`
+              : "",
+
+            academicYear: klass?.academicYear || "",
+
+            date: new Date().toISOString().slice(0, 10),
+
+            items,
+            subTotal,
+            lateFee,
+            discount,
+            amountDue,
+            amountPaid,
+            balance,
+            mode: b.mode || "cash",
+            remarks: b.remarks || "",
+            collectedBy: userName,
+            status,
           },
         ],
         { session },
       )
-    }
 
-    await session.commitTransaction()
+      // Mirror income into Daily Accounts.
+      if (amountPaid > 0) {
+        await DailyAccount.create(
+          [
+            {
+              date: doc.date,
+              type: "income",
+              category: "Fees",
+              description: `Fee receipt ${doc.receiptNo} — ${doc.studentName}`,
+              amount: amountPaid,
+              mode: doc.mode,
+              recordedBy: userName,
+              receiptId: doc._id,
+              receiptNumber: doc.receiptNo,
+            },
+          ],
+          { session },
+        )
+      }
 
-    return res.status(201).json(doc)
-  } catch (err) {
-    if (session?.inTransaction()) {
-      await session.abortTransaction()
-    }
+      await session.commitTransaction()
 
-    return next(err)
-  } finally {
-    if (session) {
-      await session.endSession()
+      return res.status(201).json(doc)
+    } catch (err) {
+      if (session?.inTransaction()) {
+        await session.abortTransaction()
+      }
+
+      return next(err)
+    } finally {
+      if (session) {
+        await session.endSession()
+      }
     }
-  }
-})
+  },
+)
 
 //! POST /fees/:id/refund - Process refund
 router.post(
