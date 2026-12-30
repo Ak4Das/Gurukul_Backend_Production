@@ -5,6 +5,9 @@ import mongoose from "mongoose"
 import { FeeStructure } from "../models/FeeStructure.js"
 // middleware imports
 import { authRequired, allowRoles, STAFF } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { feeStructureCreateSchema } from "../schema/FeeStructureCreate.schema.js"
+import { feeStructureUpdateSchema } from "../schema/FeeStructureUpdate.schema.js"
 
 const router = Router()
 
@@ -43,249 +46,101 @@ router.get("/:id", async (req, res, next) => {
 })
 
 //! POST /api/fee-structures - Create a new fee structure
-router.post("/", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    const { name, category, frequency, classIds, status } = req.body
+router.post(
+  "/",
+  allowRoles(...STAFF),
+  SchemaValidation(feeStructureCreateSchema),
+  async (req, res, next) => {
+    try {
+      const { name, category, frequency, classIds, status } = req.body
 
-    // Validate name
-    if (typeof name !== "string" || !name.trim()) {
-      return res.status(400).json({
-        error: "Fee structure name is required",
-      })
-    }
+      // Do not allow the same class to appear twice.
+      const classIdsSet = new Set()
 
-    // Validate category
-    const allowedCategories = [
-      "tuition",
-      "transport",
-      "exam",
-      "admission",
-      "lab",
-      "activity",
-      "other",
-    ]
+      for (const item of classIds) {
+        if (classIdsSet.has(item.classId)) {
+          return res.status(400).json({
+            error: "Each class can only be added once",
+          })
+        }
 
-    if (!allowedCategories.includes(category)) {
-      return res.status(400).json({
-        error: "Invalid fee category",
-      })
-    }
-
-    // Validate frequency
-    const allowedFrequencies = ["one time", "monthly", "quarterly", "annually"]
-
-    if (frequency !== undefined && !allowedFrequencies.includes(frequency)) {
-      return res.status(400).json({
-        error: "Invalid frequency",
-      })
-    }
-
-    // Validate classIds
-    if (!Array.isArray(classIds) || classIds.length === 0) {
-      return res.status(400).json({
-        error: "At least one class is required",
-      })
-    }
-
-    // Validate each class entry
-    const classIdsSet = new Set()
-
-    for (const item of classIds) {
-      if (!item || typeof item !== "object") {
-        return res.status(400).json({
-          error: "Each class entry must be an object",
-        })
+        classIdsSet.add(item.classId)
       }
 
-      const { classId, amount } = item
-
-      // Validate classId
-      if (!classId) {
-        return res.status(400).json({
-          error: "Class ID is required",
-        })
-      }
-
-      if (!isValidObjectId(classId)) {
-        return res.status(400).json({
-          error: "Invalid class ID format",
-        })
-      }
-
-      // Prevent duplicate classes
-      if (classIdsSet.has(classId)) {
-        return res.status(400).json({
-          error: "Each class can only be added once",
-        })
-      }
-
-      classIdsSet.add(classId)
-
-      // Validate amount
-      if (typeof amount !== "number" || amount < 0) {
-        return res.status(400).json({
-          error: "Amount must be a non-negative whole number",
-        })
-      }
-    }
-
-    // Validate status
-    const allowedStatuses = ["active", "inactive"]
-
-    if (status !== undefined && !allowedStatuses.includes(status)) {
-      return res.status(400).json({
-        error: "Invalid status",
+      const feeStructure = await FeeStructure.create({
+        name,
+        category,
+        frequency,
+        classIds,
+        status,
       })
+
+      return res.status(201).json(feeStructure)
+    } catch (err) {
+      return next(err)
     }
-
-    const feeStructure = await FeeStructure.create({
-      name: name.trim(),
-      category,
-      frequency,
-      classIds,
-      status,
-    })
-
-    return res.status(201).json(feeStructure)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! PUT /api/fee-structures/:id - Replace fee structure details
 
-router.put("/:id", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    if (!isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        error: "Invalid fee structure ID format",
-      })
-    }
-
-    const { name, category, frequency, classIds, status } = req.body
-
-    // Validate name
-    if (typeof name !== "string" || !name.trim()) {
-      return res.status(400).json({
-        error: "Fee structure name is required",
-      })
-    }
-
-    // Validate category
-    const allowedCategories = [
-      "tuition",
-      "transport",
-      "exam",
-      "admission",
-      "lab",
-      "activity",
-      "other",
-    ]
-
-    if (!allowedCategories.includes(category)) {
-      return res.status(400).json({
-        error: "Invalid fee category",
-      })
-    }
-
-    // Validate frequency
-    const allowedFrequencies = ["one time", "monthly", "quarterly", "annually"]
-
-    if (!allowedFrequencies.includes(frequency)) {
-      return res.status(400).json({
-        error: "Invalid frequency",
-      })
-    }
-
-    // Validate classIds
-    if (!Array.isArray(classIds) || classIds.length === 0) {
-      return res.status(400).json({
-        error: "At least one class is required",
-      })
-    }
-
-    const classIdsSet = new Set()
-
-    for (const item of classIds) {
-      if (!item || typeof item !== "object") {
+router.put(
+  "/:id",
+  allowRoles(...STAFF),
+  SchemaValidation(feeStructureUpdateSchema),
+  async (req, res, next) => {
+    try {
+      if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({
-          error: "Each class entry must be an object",
+          error: "Invalid fee structure ID format",
         })
       }
 
-      const { classId, amount } = item
+      const { name, category, frequency, classIds, status } = req.body
 
-      // Validate classId
-      if (!classId) {
-        return res.status(400).json({
-          error: "Class ID is required",
+      // Do not allow the same class to appear twice.
+
+      const classIdsSet = new Set()
+
+      for (const item of classIds) {
+        if (classIdsSet.has(item.classId)) {
+          return res.status(400).json({
+            error: "Each class can only be added once",
+          })
+        }
+
+        classIdsSet.add(item.classId)
+      }
+
+      const body = {
+        name,
+        category,
+        frequency,
+        classIds,
+        status,
+      }
+
+      const updated = await FeeStructure.findByIdAndUpdate(
+        req.params.id,
+        { $set: body },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        },
+      ).lean()
+
+      if (!updated) {
+        return res.status(404).json({
+          error: "Fee structure not found",
         })
       }
 
-      if (!isValidObjectId(classId)) {
-        return res.status(400).json({
-          error: "Invalid class ID format",
-        })
-      }
-
-      // Prevent duplicate classes
-      if (classIdsSet.has(classId)) {
-        return res.status(400).json({
-          error: "Each class can only be added once",
-        })
-      }
-
-      classIdsSet.add(classId)
-
-      // Validate amount
-      if (
-        typeof amount !== "number" ||
-        !Number.isInteger(amount) ||
-        amount < 0
-      ) {
-        return res.status(400).json({
-          error: "Amount must be a non-negative whole number",
-        })
-      }
+      return res.json(updated)
+    } catch (err) {
+      return next(err)
     }
-
-    // Validate status
-    const allowedStatuses = ["active", "inactive"]
-
-    if (!allowedStatuses.includes(status)) {
-      return res.status(400).json({
-        error: "Invalid status",
-      })
-    }
-
-    const body = {
-      name: name.trim(),
-      category,
-      frequency,
-      classIds,
-      status,
-    }
-
-    const updated = await FeeStructure.findByIdAndUpdate(
-      req.params.id,
-      { $set: body },
-      {
-        returnDocument: "after",
-        runValidators: true,
-      },
-    ).lean()
-
-    if (!updated) {
-      return res.status(404).json({
-        error: "Fee structure not found",
-      })
-    }
-
-    return res.json(updated)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! DELETE /api/fee-structures/:id - Delete fee structure
 router.delete("/:id", allowRoles(...STAFF), async (req, res, next) => {
