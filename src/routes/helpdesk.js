@@ -10,6 +10,8 @@ import {
   ALL_ROLES,
   STAFF,
 } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { helpdeskCreateSchema } from "../schema/HelpdeskCreate.schema.js"
 
 const router = Router()
 
@@ -55,55 +57,16 @@ router.get("/:id", async (req, res, next) => {
 router.post(
   "/",
   allowRoles("student", "parent", "teacher"),
+  SchemaValidation(helpdeskCreateSchema),
   async (req, res, next) => {
     try {
       const { subject, description, category, priority } = req.body
 
-      // Validate subject
-      if (typeof subject !== "string" || !subject.trim()) {
-        return res.status(400).json({
-          error: "Subject is required",
-        })
-      }
-
-      // Validate description
-      if (typeof description !== "string" || !description.trim()) {
-        return res.status(400).json({
-          error: "Description is required",
-        })
-      }
-
-      // Validate category
-      const allowedCategories = [
-        "Academic",
-        "Fees & Finance",
-        "Transport",
-        "IT & Portal",
-        "Hostel",
-        "General Query",
-        "Other",
-      ]
-
-      if (category !== undefined && !allowedCategories.includes(category)) {
-        return res.status(400).json({
-          error: "Invalid helpdesk category",
-        })
-      }
-
-      // Validate priority
-      const allowedPriorities = ["low", "medium", "high", "urgent"]
-
-      if (priority !== undefined && !allowedPriorities.includes(priority)) {
-        return res.status(400).json({
-          error: "Invalid helpdesk priority",
-        })
-      }
-
       const body = {
-        subject: subject.trim(),
-        description: description.trim(),
-        category: category || "General Query",
-        priority: priority || "medium",
+        subject,
+        description,
+        category,
+        priority,
         raisedBy: req.user.username,
         role: req.user.role,
         status: "open",
