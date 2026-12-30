@@ -13,6 +13,10 @@ import {
   STAFF_TEACHER,
   STAFF,
 } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { examCreateSchema } from "../schema/ExamCreate.schema.js"
+import { examUpdateSchema } from "../schema/ExamUpdate.schema.js"
+import { examMarksCreateSchema } from "../schema/ExamMarksCreate.schema.js"
 
 const router = Router()
 router.use(authRequired)
@@ -60,83 +64,15 @@ router.get("/", async (req, res, next) => {
 })
 
 //! POST /exams - Schedule new exam
-router.post("/", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    const { name, type, startDate, endDate, classIds, academicYear } = req.body
+router.post(
+  "/",
+  allowRoles(...STAFF),
+  SchemaValidation(examCreateSchema),
+  async (req, res, next) => {
+    try {
+      const { name, type, startDate, endDate, classIds, academicYear } = req.body
 
-    if (!name || !type || !startDate || !endDate || !academicYear) {
-      return res.status(400).json({
-        error:
-          "Name, type, start date, end date and academic year are required",
-      })
-    }
-
-    const isExist = await Exam.find({ name: name.trim() })
-
-    if (isExist.length !== 0) {
-      return res.status(400).json({
-        error: "A exam with this name is already exists",
-      })
-    }
-
-    if (!Array.isArray(classIds) || classIds.length === 0) {
-      return res.status(400).json({
-        error: "At least one class is required",
-      })
-    }
-
-    if (!classIds.every((id) => isValidObjectId(id))) {
-      return res.status(400).json({
-        error: "One or more class IDs are invalid",
-      })
-    }
-
-    if (startDate > endDate) {
-      return res.status(400).json({
-        error: "End date must be greater than or equal to start date",
-      })
-    }
-
-    const exam = await Exam.create({
-      name: name.trim(),
-      type,
-      startDate,
-      endDate,
-      classIds,
-      academicYear,
-      status: "scheduled",
-    })
-
-    return res.status(201).json(exam)
-  } catch (err) {
-    return next(err)
-  }
-})
-
-//! PUT /exams/:id - Update exam details
-router.put("/:id", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    const { id } = req.params
-
-    if (!isValidObjectId(id)) {
-      return res.status(400).json({
-        error: "Invalid exam ID",
-      })
-    }
-
-    const { name, type, startDate, endDate, classIds, academicYear } = req.body
-
-    // Build update object using only allowed fields
-    const update = {}
-
-    if (name !== undefined) {
-      if (!String(name).trim()) {
-        return res.status(400).json({
-          error: "Exam name cannot be empty",
-        })
-      }
-
-      const isExist = await Exam.find({ name: name.trim(), _id: { $ne: id } })
+      const isExist = await Exam.find({ name })
 
       if (isExist.length !== 0) {
         return res.status(400).json({
@@ -144,77 +80,118 @@ router.put("/:id", allowRoles(...STAFF), async (req, res, next) => {
         })
       }
 
-      update.name = String(name).trim()
-    }
-
-    if (type !== undefined) {
-      update.type = type
-    }
-
-    if (startDate !== undefined) {
-      update.startDate = startDate
-    }
-
-    if (endDate !== undefined) {
-      update.endDate = endDate
-    }
-
-    if (classIds !== undefined) {
-      if (!Array.isArray(classIds) || classIds.length === 0) {
+      if (startDate > endDate) {
         return res.status(400).json({
-          error: "At least one class is required",
+          error: "End date must be greater than or equal to start date",
         })
       }
 
-      if (!classIds.every((classId) => isValidObjectId(classId))) {
+      const exam = await Exam.create({
+        name,
+        type,
+        startDate,
+        endDate,
+        classIds,
+        academicYear,
+        status: "scheduled",
+      })
+
+      return res.status(201).json(exam)
+    } catch (err) {
+      return next(err)
+    }
+  },
+)
+
+//! PUT /exams/:id - Update exam details
+router.put(
+  "/:id",
+  allowRoles(...STAFF),
+  SchemaValidation(examUpdateSchema),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params
+
+      if (!isValidObjectId(id)) {
         return res.status(400).json({
-          error: "One or more class IDs are invalid",
+          error: "Invalid exam ID",
         })
       }
 
-      update.classIds = classIds
-    }
+      const { name, type, startDate, endDate, classIds, academicYear } = req.body
 
-    if (academicYear !== undefined) {
-      update.academicYear = academicYear
-    }
+      // Build update object using only allowed fields
+      const update = {}
 
-    // Validate date relationship when either date is being changed
-    if (startDate !== undefined || endDate !== undefined) {
-      const existingExam = await Exam.findById(id).lean()
+      if (name !== undefined) {
+        const isExist = await Exam.find({ name, _id: { $ne: id } })
 
-      if (!existingExam) {
+        if (isExist.length !== 0) {
+          return res.status(400).json({
+            error: "A exam with this name is already exists",
+          })
+        }
+
+        update.name = name
+      }
+
+      if (type !== undefined) {
+        update.type = type
+      }
+
+      if (startDate !== undefined) {
+        update.startDate = startDate
+      }
+
+      if (endDate !== undefined) {
+        update.endDate = endDate
+      }
+
+      if (classIds !== undefined) {
+        update.classIds = classIds
+      }
+
+      if (academicYear !== undefined) {
+        update.academicYear = academicYear
+      }
+
+      // Validate date relationship when either date is being changed
+      if (startDate !== undefined || endDate !== undefined) {
+        const existingExam = await Exam.findById(id).lean()
+
+        if (!existingExam) {
+          return res.status(404).json({
+            error: "Exam not found",
+          })
+        }
+
+        const finalStartDate = startDate ?? existingExam.startDate
+        const finalEndDate = endDate ?? existingExam.endDate
+
+        if (finalStartDate > finalEndDate) {
+          return res.status(400).json({
+            error: "End date must be greater than or equal to start date",
+          })
+        }
+      }
+
+      const updated = await Exam.findByIdAndUpdate(id, update, {
+        returnDocument: "after",
+        runValidators: true,
+      }).lean()
+
+      if (!updated) {
         return res.status(404).json({
           error: "Exam not found",
         })
       }
 
-      const finalStartDate = startDate ?? existingExam.startDate
-      const finalEndDate = endDate ?? existingExam.endDate
-
-      if (finalStartDate > finalEndDate) {
-        return res.status(400).json({
-          error: "End date must be greater than or equal to start date",
-        })
-      }
+      return res.json(updated)
+    } catch (err) {
+      return next(err)
     }
-
-    const updated = await Exam.findByIdAndUpdate(id, update, {
-      returnDocument: "after",
-      runValidators: true,
-    }).lean()
-
-    if (!updated) {
-      return res.status(404).json({
-        error: "Exam not found",
-      })
-    }
-
-    return res.json(updated)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! DELETE /exams/:id - Remove exam and associated marks
 router.delete("/:id", allowRoles("admin"), async (req, res, next) => {
@@ -294,18 +271,13 @@ router.get(
 router.post(
   "/:examId/marks",
   allowRoles(...STAFF_TEACHER),
+  SchemaValidation(examMarksCreateSchema),
   async (req, res, next) => {
     try {
       const { classId, subjectId, entries, action } = req.body
 
-      if (
-        !isValidObjectId(req.params.examId) ||
-        !isValidObjectId(classId) ||
-        !isValidObjectId(subjectId)
-      ) {
-        return res.status(400).json({
-          error: "Invalid Parameters",
-        })
+      if (!isValidObjectId(req.params.examId)) {
+        return res.status(400).json({ error: "Invalid exam ID" })
       }
 
       const subject = await Subject.findById(subjectId).lean()
@@ -344,7 +316,7 @@ router.post(
           .lean()
 
         const entriesMap = new Map(
-          (entries || []).map((entry) => [entry.studentId?.toString(), entry]),
+          entries.map((entry) => [entry.studentId.toString(), entry]),
         )
 
         const missingMarks = students.filter((student) => {
@@ -365,27 +337,29 @@ router.post(
         }
       }
 
-      const graded = (entries || []).map((e) => {
-        const g = computeGrade(e.marks, subject.maxMarks, subject.passingMarks)
+      const graded = entries.map((entry) => {
+        const marks =
+          entry.marks === "" ||
+          entry.marks === null ||
+          entry.marks === undefined
+            ? null
+            : Number(entry.marks)
+        const g = computeGrade(marks, subject.maxMarks, subject.passingMarks)
 
         return {
-          studentId: e.studentId,
-          marks: e.marks === "" ? null : Number(e.marks),
+          studentId: entry.studentId,
+          marks,
           grade: g.grade,
           pass: g.pass,
         }
       })
-
-      const status = ["draft", "submitted", "locked"].includes(action)
-        ? action
-        : "draft"
 
       const payload = {
         examId: req.params.examId,
         classId,
         subjectId,
         entries: graded,
-        status,
+        status: action,
         enteredBy:
           req.user?.username || req.user?.fullName || req.user?.name || "Staff",
       }
