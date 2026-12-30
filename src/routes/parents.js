@@ -5,6 +5,9 @@ import mongoose from "mongoose"
 import { Parent } from "../models/Parent.js"
 // middleware imports
 import { authRequired, allowRoles, STAFF } from "../middleware/auth.js"
+import { SchemaValidation } from "../middleware/SchemaValidation.js"
+import { parentCreateSchema } from "../schema/ParentCreate.schema.js"
+import { parentUpdateSchema } from "../schema/ParentUpdate.schema.js"
 
 const router = Router()
 router.use(authRequired)
@@ -139,40 +142,50 @@ router.get("/:id", async (req, res, next) => {
 })
 
 //! POST /api/parents - Create parent
-router.post("/", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    const parent = await Parent.create(req.body)
-    return res.status(201).json(parent)
-  } catch (err) {
-    return next(err)
-  }
-})
+router.post(
+  "/",
+  allowRoles(...STAFF),
+  SchemaValidation(parentCreateSchema),
+  async (req, res, next) => {
+    try {
+      const parent = await Parent.create(req.body)
+      return res.status(201).json(parent)
+    } catch (err) {
+      return next(err)
+    }
+  },
+)
 
 //! PUT /api/parents/:id - Update parent by ID
-router.put("/:id", allowRoles(...STAFF), async (req, res, next) => {
-  try {
-    if (!isValidObjectId(req.params.id)) {
-      return res.status(400).json({ error: "Invalid parent ID format" })
+router.put(
+  "/:id",
+  allowRoles(...STAFF),
+  SchemaValidation(parentUpdateSchema),
+  async (req, res, next) => {
+    try {
+      if (!isValidObjectId(req.params.id)) {
+        return res.status(400).json({ error: "Invalid parent ID format" })
+      }
+
+      let body = { ...req.body }
+      delete body._id
+
+      const updated = await Parent.findByIdAndUpdate(
+        req.params.id,
+        { $set: body },
+        { returnDocument: "after", runValidators: true },
+      ).lean()
+
+      if (!updated) {
+        return res.status(404).json({ error: "Parent not found" })
+      }
+
+      return res.json(updated)
+    } catch (err) {
+      return next(err)
     }
-
-    let body = { ...req.body }
-    delete body._id
-
-    const updated = await Parent.findByIdAndUpdate(
-      req.params.id,
-      { $set: body },
-      { returnDocument: "after", runValidators: true },
-    ).lean()
-
-    if (!updated) {
-      return res.status(404).json({ error: "Parent not found" })
-    }
-
-    return res.json(updated)
-  } catch (err) {
-    return next(err)
-  }
-})
+  },
+)
 
 //! DELETE /api/parents/:id - Delete parent by ID
 router.delete("/:id", allowRoles(...STAFF), async (req, res, next) => {
