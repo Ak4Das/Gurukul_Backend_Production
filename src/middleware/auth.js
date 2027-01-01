@@ -1,38 +1,52 @@
 import jwt from "jsonwebtoken"
 import dotenv from "dotenv"
+import { ForbiddenError, UnauthorizedError } from "../errors/AppError.js"
+import { User } from "../models/User.js"
+import { isPortalProfileActive } from "../utils/isPortalProfileActive.js"
 dotenv.config()
 
-export function authRequired(req, res, next) {
+export async function authRequired(req, res, next) {
   const header = req.headers.authorization
   if (!header) {
-    return res
-      .status(401)
-      .json({ error: "Access Denied: Missing authentication JWT token." })
+    return next(new UnauthorizedError("Authentication token is required"))
   }
   const token = header.startsWith("Bearer ") ? header.split(" ")[1] : null
   if (!token) {
-    return res
-      .status(401)
-      .json({ error: "Access Denied: Token not present in header." })
+    return next(new UnauthorizedError("A Bearer token is required"))
   }
   try {
     // if jwt.verify fails then it throws error
-    req.user = jwt.verify(token, process.env.JWT_SECRET)
-    next()
-  } catch {
-    return res.status(401).json({ error: "Invalid or expired token" })
+    const tokenUser = jwt.verify(token, process.env.JWT_SECRET)
+
+    if (["student", "parent"].includes(tokenUser.role)) {
+      const user = await User.findById(tokenUser.id)
+        .select("status role refId")
+        .lean()
+
+      if (
+        !user ||
+        user.status !== "active" ||
+        user.role !== tokenUser.role ||
+        !(await isPortalProfileActive(user))
+      ) {
+        return next(new ForbiddenError("Account inactive. Contact administrator."))
+      }
+    }
+
+    req.user = tokenUser
+    return next()
+  } catch (error) {
+    return next(error)
   }
 }
 
 export function allowRoles(...roles) {
   return (req, res, next) => {
     if (!req.user) {
-      return res.status(401).json({ error: "Authentication required" })
+      return next(new UnauthorizedError())
     }
     if (!roles.includes(req.user.role)) {
-      return res
-        .status(403)
-        .json({ error: "You do not have permission for this action" })
+      return next(new ForbiddenError("You do not have permission for this action"))
     }
     next()
   }
