@@ -5,6 +5,8 @@ import mongoose from "mongoose"
 import dotenv from "dotenv"
 dotenv.config()
 import connectDB from "./db/db.js"
+import { globalErrorHandler } from "./middleware/globalErrorHandler.js"
+import { logError } from "./utils/errorLogger.js"
 // Model imports
 import { Settings } from "./models/Settings.js"
 // Route imports
@@ -32,6 +34,7 @@ import subjectRoutes from "./routes/subjects.js"
 import teachersRoutes from "./routes/teachers.js"
 import timeTableRoutes from "./routes/timetables.js"
 import usersRoutes from "./routes/users.js"
+import { NotFoundError } from "./errors/AppError.js"
 
 const app = express()
 
@@ -104,11 +107,13 @@ app.use("/api/teachers", teachersRoutes)
 app.use("/api/timetables", timeTableRoutes)
 app.use("/api/users", usersRoutes)
 
-//! GLOBAL ERROR HANDLER
-app.use((err, req, res, next) => {
-  console.error(err)
-  res.status(500).json({ error: "Internal server error" })
+//! NOT FOUND HANDLER
+app.use((req, res, next) => {
+  return next(new NotFoundError(`Route not found: ${req.method} ${req.path}`))
 })
+
+//! GLOBAL ERROR HANDLER
+app.use(globalErrorHandler)
 
 //! SERVER INITIALIZATION
 async function startServer() {
@@ -117,12 +122,21 @@ async function startServer() {
     await connectDB()
 
     // Start HTTP server only after DB connection succeeds
-    app.listen(process.env.PORT, () => {
+    const server = app.listen(process.env.PORT, () => {
       console.log(`Server is running on http://localhost:${process.env.PORT}`)
     })
+
+    server.on("error", (err) => {
+      logError(err, null, 500, "SERVER_ERROR").catch((logFailure) => {
+        console.error("Failed to write backend error log:", logFailure)
+      })
+      console.error("HTTP server error:", err)
+    })
   } catch (err) {
+    logError(err, null, 500, "STARTUP_ERROR").catch((logFailure) => {
+      console.error("Failed to write backend error log:", logFailure)
+    })
     console.error("Failed to initialize database server:", err)
-    process.exit(1)
   }
 }
 
