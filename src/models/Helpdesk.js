@@ -39,7 +39,6 @@ const helpdeskTicketSchema = new mongoose.Schema(
       type: String,
       required: [true, "Raised by is required"],
       trim: true,
-      index: true,
     },
     role: {
       type: String,
@@ -59,8 +58,6 @@ const helpdeskTicketSchema = new mongoose.Schema(
 
 // Status-filtered newest-first tickets
 helpdeskTicketSchema.index({ status: 1, createdAt: -1 })
-// Category + status filtering
-helpdeskTicketSchema.index({ category: 1, status: 1 })
 
 export const Helpdesk = mongoose.model(
   "Helpdesk",

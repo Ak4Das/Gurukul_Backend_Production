@@ -47,8 +47,9 @@ const activitySchema = new mongoose.Schema(
   },
 )
 
-activitySchema.index({ date: 1, status: 1 })
-activitySchema.index({ classIds: 1 })
+// Supports the chronological activity list; status and classIds are not used
+// as query filters in the current routes.
+activitySchema.index({ date: 1 })
 
 // First argument of mongoose.model ("Activity") is mongoose model name
 // Third argument of mongoose.model ("activities") means store documents of this model inside activities collection in MongoDB

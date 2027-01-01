@@ -6,6 +6,7 @@ const examSchema = new mongoose.Schema(
       type: String,
       required: [true, "Exam name is required"],
       trim: true,
+      unique: true,
     },
     type: {
       type: String,
